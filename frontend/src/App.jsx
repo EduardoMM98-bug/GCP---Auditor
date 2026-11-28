@@ -5,10 +5,21 @@ import {
   useMemo,
   useState,
 } from 'react'
-import './App.css'
 
-const API_URL =
-  import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000'
+import './App.css'
+import Login from './components/Login'
+
+import {
+  API_URL,
+  analizarFirewall,
+  obtenerUsuarioActual,
+  obtenerAuditorias,
+  obtenerDetalleAuditoria,
+} from './services/api'
+
+// --------------------------------------------------
+// DATOS DE EJEMPLO
+// --------------------------------------------------
 
 const EJEMPLO_REGLAS = [
   {
@@ -49,6 +60,10 @@ const TABS = [
   { id: 'hallazgos', label: 'Hallazgos', icon: 'alert' },
   { id: 'reportes', label: 'Reportes', icon: 'chart' },
 ]
+
+// --------------------------------------------------
+// COMPONENTE DE ICONOS
+// --------------------------------------------------
 
 function Icon({ name }) {
   const paths = {
@@ -123,6 +138,10 @@ function Icon({ name }) {
   )
 }
 
+// --------------------------------------------------
+// COMPONENTES VISUALES
+// --------------------------------------------------
+
 function StatCard({ label, value, detail, icon, tone }) {
   return (
     <article className="stat-card">
@@ -166,6 +185,10 @@ function EmptyState({ title, description }) {
   )
 }
 
+// --------------------------------------------------
+// LISTA DE HALLAZGOS
+// --------------------------------------------------
+
 function FindingList({ findings, detailed = false }) {
   const [expanded, setExpanded] = useState({})
   const [copiedId, setCopiedId] = useState(null)
@@ -203,6 +226,7 @@ function FindingList({ findings, detailed = false }) {
       }
 
       await navigator.clipboard.writeText(configuration)
+
       setCopiedId(id)
       setCopyError(null)
 
@@ -313,14 +337,31 @@ function FindingList({ findings, detailed = false }) {
                             </div>
 
                             <pre className="configuration-example">
-                              <code>{finding.ejemplo_configuracion}</code>
+                              <code>
+                                {typeof finding.ejemplo_configuracion === 'string'
+                                  ? finding.ejemplo_configuracion
+                                  : JSON.stringify(
+                                      finding.ejemplo_configuracion,
+                                      null,
+                                      2
+                                    )}
+                              </code>
                             </pre>
 
                             <button
                               type="button"
                               className="copy-button"
                               onClick={() =>
-                                handleCopy(finding.ejemplo_configuracion, id)
+                                handleCopy(
+                                  typeof finding.ejemplo_configuracion === 'string'
+                                    ? finding.ejemplo_configuracion
+                                    : JSON.stringify(
+                                        finding.ejemplo_configuracion,
+                                        null,
+                                        2
+                                      ),
+                                  id
+                                )
                               }
                             >
                               <Icon name="copy" />
@@ -356,7 +397,11 @@ function FindingList({ findings, detailed = false }) {
   )
 }
 
-function AuditMetadata({ fileName, date, totalRules }) {
+// --------------------------------------------------
+// METADATOS DE AUDITORÍA
+// --------------------------------------------------
+
+function AuditMetadata({ fileName, date, totalRules, auditId }) {
   return (
     <section className="panel audit-metadata">
       <div className="audit-metadata-item">
@@ -373,26 +418,154 @@ function AuditMetadata({ fileName, date, totalRules }) {
         <span>Reglas analizadas</span>
         <strong className="highlight">{totalRules}</strong>
       </div>
+
+      {auditId && (
+        <div className="audit-metadata-item">
+          <span>ID de auditoría</span>
+          <strong>{auditId}</strong>
+        </div>
+      )}
     </section>
   )
 }
 
+// --------------------------------------------------
+// APLICACIÓN PRINCIPAL
+// --------------------------------------------------
+
 function App() {
+  // Autenticación
+  const [user, setUser] = useState(null)
+  const [authChecking, setAuthChecking] = useState(true)
+
+  // Navegación y API
   const [activeTab, setActiveTab] = useState('dashboard')
   const [apiOnline, setApiOnline] = useState(false)
   const [checkingApi, setCheckingApi] = useState(true)
 
+  // Datos de auditoría
   const [rules, setRules] = useState([])
   const [fileName, setFileName] = useState('')
   const [findings, setFindings] = useState([])
   const [totalRules, setTotalRules] = useState(0)
 
+  // Historial
+  const [auditorias, setAuditorias] = useState([])
+  const [selectedAudit, setSelectedAudit] = useState(null)
+  const [historyLoading, setHistoryLoading] = useState(false)
+  const [historyError, setHistoryError] = useState('')
+
+  // Estados de interfaz
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
 
+  // Métricas
   const [auditCount, setAuditCount] = useState(0)
   const [lastAudit, setLastAudit] = useState(null)
+
+  // ------------------------------------------------
+  // COMPROBAR SESIÓN
+  // ------------------------------------------------
+
+  useEffect(() => {
+    let mounted = true
+
+    const comprobarSesion = async () => {
+      try {
+        const data = await obtenerUsuarioActual()
+
+        if (mounted) {
+          setUser(data.user)
+        }
+      } catch {
+        if (mounted) {
+          setUser(null)
+        }
+      } finally {
+        if (mounted) {
+          setAuthChecking(false)
+        }
+      }
+    }
+
+    comprobarSesion()
+
+    return () => {
+      mounted = false
+    }
+  }, [])
+
+  // ------------------------------------------------
+  // CARGAR HISTORIAL
+  // ------------------------------------------------
+
+  const cargarAuditorias = useCallback(async () => {
+    setHistoryLoading(true)
+    setHistoryError('')
+
+    try {
+      const data = await obtenerAuditorias()
+      const registros = data.auditorias || []
+
+      setAuditorias(registros)
+      setAuditCount(data.total ?? registros.length)
+
+      return registros
+    } catch (err) {
+      setHistoryError(
+        err.message || 'No se pudo cargar el historial.'
+      )
+      return []
+    } finally {
+      setHistoryLoading(false)
+    }
+  }, [])
+
+  // Cargar historial cuando se autentica el usuario.
+  useEffect(() => {
+    if (user) {
+      cargarAuditorias()
+    } else {
+      setAuditorias([])
+      setAuditCount(0)
+      setSelectedAudit(null)
+    }
+  }, [user, cargarAuditorias])
+
+  // ------------------------------------------------
+  // ABRIR AUDITORÍA HISTÓRICA
+  // ------------------------------------------------
+
+  const abrirAuditoria = async (auditoriaId) => {
+    setHistoryLoading(true)
+    setHistoryError('')
+    setError('')
+    setSuccess('')
+
+    try {
+      const data = await obtenerDetalleAuditoria(auditoriaId)
+
+      setSelectedAudit(data)
+      setFindings(data.hallazgos || [])
+      setTotalRules(data.total_rules ?? 0)
+      setLastAudit(
+        data.created_at ? new Date(data.created_at) : null
+      )
+      setFileName(data.source_filename || '')
+      setActiveTab('hallazgos')
+    } catch (err) {
+      setHistoryError(
+        err.message || 'No se pudo abrir la auditoría.'
+      )
+    } finally {
+      setHistoryLoading(false)
+    }
+  }
+
+  // ------------------------------------------------
+  // CONTADORES DE SEVERIDAD
+  // ------------------------------------------------
 
   const severityCounts = useMemo(() => {
     return findings.reduce((counts, item) => {
@@ -409,8 +582,17 @@ function App() {
       }
 
       return counts
-    }, { critical: 0, high: 0, medium: 0, low: 0 })
+    }, {
+      critical: 0,
+      high: 0,
+      medium: 0,
+      low: 0,
+    })
   }, [findings])
+
+  // ------------------------------------------------
+  // COMPROBAR API
+  // ------------------------------------------------
 
   const checkApi = useCallback(async () => {
     setCheckingApi(true)
@@ -439,14 +621,24 @@ function App() {
     return () => window.clearInterval(interval)
   }, [checkApi])
 
+  // ------------------------------------------------
+  // LIMPIAR RESULTADOS
+  // ------------------------------------------------
+
   const clearAuditResults = () => {
     setFindings([])
     setTotalRules(0)
     setLastAudit(null)
+    setSelectedAudit(null)
   }
+
+  // ------------------------------------------------
+  // CARGAR ARCHIVO JSON
+  // ------------------------------------------------
 
   const handleFile = async (event) => {
     const file = event.target.files?.[0]
+
     if (!file) return
 
     setError('')
@@ -463,7 +655,9 @@ function App() {
         !Array.isArray(parsed) ||
         parsed.length === 0 ||
         !parsed.every((rule) =>
-          rule && typeof rule === 'object' && !Array.isArray(rule)
+          rule &&
+          typeof rule === 'object' &&
+          !Array.isArray(rule)
         )
       ) {
         throw new Error('El archivo debe contener una lista JSON de reglas.')
@@ -484,17 +678,29 @@ function App() {
     }
   }
 
+  // ------------------------------------------------
+  // CARGAR EJEMPLO
+  // ------------------------------------------------
+
   const loadExample = () => {
     setRules(EJEMPLO_REGLAS)
     setFileName('reglas_ejemplo.json')
+
     clearAuditResults()
+
     setError('')
     setSuccess('Se cargaron 5 reglas de ejemplo.')
   }
 
+  // ------------------------------------------------
+  // EJECUTAR AUDITORÍA
+  // ------------------------------------------------
+
   const runAudit = async () => {
     if (!rules.length) {
-      setError('Primero carga un archivo JSON o utiliza las reglas de ejemplo.')
+      setError(
+        'Primero carga un archivo JSON o utiliza las reglas de ejemplo.'
+      )
       return
     }
 
@@ -508,49 +714,58 @@ function App() {
     setSuccess('')
 
     try {
-      const response = await fetch(`${API_URL}/firewall/analizar`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(rules),
-      })
-
-      let data
-
-      try {
-        data = await response.json()
-      } catch {
-        throw new Error('El servidor devolvió una respuesta no válida.')
-      }
-
-      if (!response.ok) {
-        const detail = data.detail
-
-        const message = Array.isArray(detail)
-          ? detail.map((item) => item.msg || 'Error de validación').join('; ')
-          : typeof detail === 'string'
-            ? detail
-            : 'No se pudo completar la auditoría.'
-
-        throw new Error(message)
-      }
+      const data = await analizarFirewall(rules, fileName)
 
       if (!Array.isArray(data.hallazgos)) {
-        throw new Error('La respuesta de la API tiene un formato inesperado.')
+        throw new Error(
+          'La respuesta de la API tiene un formato inesperado.'
+        )
       }
 
       setFindings(data.hallazgos)
-      setTotalRules(data.total_reglas_analizadas ?? rules.length)
-      setAuditCount((count) => count + 1)
-      setLastAudit(new Date())
+      setTotalRules(
+        data.total_reglas_analizadas ?? rules.length
+      )
 
-      setSuccess('Auditoría completada correctamente.')
+      setLastAudit(
+        data.fecha_creacion
+          ? new Date(data.fecha_creacion)
+          : new Date()
+      )
+
+      setSelectedAudit({
+        id: data.id_auditoria,
+        source_filename: fileName || null,
+        total_rules: data.total_reglas_analizadas ?? rules.length,
+        total_findings: data.total_hallazgos ?? data.hallazgos.length,
+        created_at: data.fecha_creacion,
+        hallazgos: data.hallazgos,
+      })
+
+      // Recuperar el historial actualizado desde SQLite.
+      await cargarAuditorias()
+
+      setSuccess('Auditoría completada y guardada correctamente.')
       setActiveTab('hallazgos')
     } catch (err) {
-      setError(err.message || 'No fue posible conectar con la API.')
+      setError(
+        err.message || 'No fue posible conectar con la API.'
+      )
+
+      if (
+        err.message.toLowerCase().includes('sesión') ||
+        err.message.toLowerCase().includes('token de seguridad')
+      ) {
+        setUser(null)
+      }
     } finally {
       setLoading(false)
     }
   }
+
+  // ------------------------------------------------
+  // INFORMACIÓN DE AUDITORÍA
+  // ------------------------------------------------
 
   const hasAudit = lastAudit !== null
 
@@ -561,15 +776,22 @@ function App() {
       })
     : 'Sin auditorías'
 
+  // ------------------------------------------------
+  // EXPORTAR RESULTADOS
+  // ------------------------------------------------
+
   const exportAudit = () => {
     if (!hasAudit) {
-      setError('Primero debes ejecutar una auditoría para exportar resultados.')
+      setError(
+        'Primero debes ejecutar una auditoría para exportar resultados.'
+      )
       return
     }
 
     const report = {
       herramienta: 'GCP-Auditor',
       version: '1.0.0',
+      id_auditoria: selectedAudit?.id || null,
       fecha_hora: lastAudit.toISOString(),
       archivo_analizado: fileName || 'No especificado',
       total_reglas_analizadas: totalRules,
@@ -602,10 +824,32 @@ function App() {
     link.click()
     link.remove()
 
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+    window.setTimeout(() => {
+      URL.revokeObjectURL(url)
+    }, 1000)
 
     setSuccess('Reporte de auditoría exportado correctamente.')
   }
+
+  // ------------------------------------------------
+  // ESTADO DE CARGA
+  // ------------------------------------------------
+
+  if (authChecking) {
+    return (
+      <div className="login-page">
+        <p>Verificando sesión...</p>
+      </div>
+    )
+  }
+
+  if (!user) {
+    return <Login onLogin={setUser} />
+  }
+
+  // ------------------------------------------------
+  // DASHBOARD
+  // ------------------------------------------------
 
   return (
     <div className="app-shell">
@@ -617,7 +861,9 @@ function App() {
 
           <div>
             <div className="brand-name">GCP-Auditor</div>
-            <div className="brand-version">SECURITY ANALYZER · 1.0</div>
+            <div className="brand-version">
+              SECURITY ANALYZER · 1.0
+            </div>
           </div>
         </div>
 
@@ -628,16 +874,28 @@ function App() {
             <button
               key={tab.id}
               type="button"
-              className={`nav-item ${activeTab === tab.id ? 'active' : ''}`}
+              className={`nav-item ${
+                activeTab === tab.id ? 'active' : ''
+              }`}
               onClick={() => setActiveTab(tab.id)}
-              aria-current={activeTab === tab.id ? 'page' : undefined}
+              aria-current={
+                activeTab === tab.id ? 'page' : undefined
+              }
               title={tab.label}
             >
               <Icon name={tab.icon} />
               <span>{tab.label}</span>
 
+              {tab.id === 'auditorias' && auditorias.length > 0 && (
+                <span className="nav-count">
+                  {auditorias.length}
+                </span>
+              )}
+
               {tab.id === 'hallazgos' && findings.length > 0 && (
-                <span className="nav-count">{findings.length}</span>
+                <span className="nav-count">
+                  {findings.length}
+                </span>
               )}
             </button>
           ))}
@@ -645,7 +903,12 @@ function App() {
 
         <div className="sidebar-bottom">
           <div className="sidebar-api">
-            <span className={`status-dot ${apiOnline ? 'online' : 'offline'}`} />
+            <span
+              className={`status-dot ${
+                apiOnline ? 'online' : 'offline'
+              }`}
+            />
+
             <div>
               <strong>Estado de API</strong>
               <small>
@@ -658,7 +921,9 @@ function App() {
             </div>
           </div>
 
-          <div className="sidebar-footer">GCP-Auditor · MVP 1.0</div>
+          <div className="sidebar-footer">
+            GCP-Auditor · MVP 1.0
+          </div>
         </div>
       </aside>
 
@@ -666,7 +931,9 @@ function App() {
         <header className="topbar">
           <div>
             <div className="breadcrumb">
-              Seguridad / {TABS.find((tab) => tab.id === activeTab)?.label}
+              Seguridad / {TABS.find(
+                (tab) => tab.id === activeTab
+              )?.label}
             </div>
 
             <h1>
@@ -680,9 +947,20 @@ function App() {
           </div>
 
           <div className="topbar-actions">
-            <div className={`connection-pill ${apiOnline ? 'connected' : 'disconnected'}`}>
-              <span className={`status-dot ${apiOnline ? 'online' : 'offline'}`} />
-              {apiOnline ? 'API conectada' : 'API desconectada'}
+            <div
+              className={`connection-pill ${
+                apiOnline ? 'connected' : 'disconnected'
+              }`}
+            >
+              <span
+                className={`status-dot ${
+                  apiOnline ? 'online' : 'offline'
+                }`}
+              />
+
+              {apiOnline
+                ? 'API conectada'
+                : 'API desconectada'}
             </div>
 
             <button
@@ -700,9 +978,13 @@ function App() {
 
         <div className="page-content">
           {error && (
-            <div className="alert-message error-message" role="alert">
+            <div
+              className="alert-message error-message"
+              role="alert"
+            >
               <Icon name="alert" />
               <span>{error}</span>
+
               <button
                 type="button"
                 onClick={() => setError('')}
@@ -714,9 +996,13 @@ function App() {
           )}
 
           {success && (
-            <div className="alert-message success-message" role="status">
+            <div
+              className="alert-message success-message"
+              role="status"
+            >
               <Icon name="check" />
               <span>{success}</span>
+
               <button
                 type="button"
                 onClick={() => setSuccess('')}
@@ -727,12 +1013,18 @@ function App() {
             </div>
           )}
 
+          {/* ======================================
+              DASHBOARD
+          ====================================== */}
+
           {activeTab === 'dashboard' && (
             <>
               <section className="welcome-row">
                 <div>
                   <h2>Resumen de seguridad</h2>
-                  <p>Supervisa y analiza la exposición de tus reglas de firewall.</p>
+                  <p>
+                    Supervisa y analiza la exposición de tus reglas de firewall.
+                  </p>
                 </div>
 
                 <button
@@ -740,7 +1032,8 @@ function App() {
                   className="primary-button"
                   onClick={() => setActiveTab('auditorias')}
                 >
-                  <Icon name="shield" /> Nueva auditoría
+                  <Icon name="shield" />
+                  Nueva auditoría
                 </button>
               </section>
 
@@ -752,6 +1045,7 @@ function App() {
                   icon="server"
                   tone="mint"
                 />
+
                 <StatCard
                   label="Hallazgos detectados"
                   value={findings.length}
@@ -759,6 +1053,7 @@ function App() {
                   icon="alert"
                   tone="orange"
                 />
+
                 <StatCard
                   label="Riesgos críticos"
                   value={severityCounts.critical}
@@ -766,10 +1061,11 @@ function App() {
                   icon="shield"
                   tone="red"
                 />
+
                 <StatCard
                   label="Auditorías realizadas"
                   value={auditCount}
-                  detail="Durante esta sesión"
+                  detail="Registros almacenados"
                   icon="chart"
                   tone="blue"
                 />
@@ -780,9 +1076,14 @@ function App() {
                   <div className="panel-heading">
                     <div>
                       <h3>Iniciar análisis</h3>
-                      <p>Carga las reglas de firewall en formato JSON.</p>
+                      <p>
+                        Carga las reglas de firewall en formato JSON.
+                      </p>
                     </div>
-                    <div className="panel-icon"><Icon name="upload" /></div>
+
+                    <div className="panel-icon">
+                      <Icon name="upload" />
+                    </div>
                   </div>
 
                   <label className="upload-zone">
@@ -791,19 +1092,27 @@ function App() {
                       accept=".json,application/json"
                       onChange={handleFile}
                     />
-                    <div className="upload-icon"><Icon name="upload" /></div>
+
+                    <div className="upload-icon">
+                      <Icon name="upload" />
+                    </div>
+
                     <strong>Seleccionar archivo JSON</strong>
-                    <span>Arrastra o selecciona tu archivo de reglas</span>
+                    <span>
+                      Arrastra o selecciona tu archivo de reglas
+                    </span>
                     <small>Formato admitido: .json</small>
                   </label>
 
                   {fileName && (
                     <div className="selected-file">
                       <Icon name="file" />
+
                       <div>
                         <strong>{fileName}</strong>
                         <small>{rules.length} reglas cargadas</small>
                       </div>
+
                       <span className="file-ready">Listo</span>
                     </div>
                   )}
@@ -822,9 +1131,15 @@ function App() {
                       type="button"
                       className="primary-button"
                       onClick={runAudit}
-                      disabled={loading || !apiOnline || rules.length === 0}
+                      disabled={
+                        loading ||
+                        !apiOnline ||
+                        rules.length === 0
+                      }
                     >
-                      {loading ? 'Analizando...' : 'Ejecutar auditoría'}
+                      {loading
+                        ? 'Analizando...'
+                        : 'Ejecutar auditoría'}
                     </button>
                   </div>
 
@@ -839,19 +1154,32 @@ function App() {
                   <div className="panel-heading">
                     <div>
                       <h3>Estado del sistema</h3>
-                      <p>Disponibilidad del servicio de análisis.</p>
+                      <p>
+                        Disponibilidad del servicio de análisis.
+                      </p>
                     </div>
-                    <div className="panel-icon"><Icon name="cloud" /></div>
+
+                    <div className="panel-icon">
+                      <Icon name="cloud" />
+                    </div>
                   </div>
 
                   <div className="system-status">
-                    <div className={`system-status-icon ${apiOnline ? 'good' : 'bad'}`}>
+                    <div
+                      className={`system-status-icon ${
+                        apiOnline ? 'good' : 'bad'
+                      }`}
+                    >
                       <Icon name={apiOnline ? 'check' : 'alert'} />
                     </div>
+
                     <div>
                       <strong>
-                        {apiOnline ? 'Servicio operativo' : 'Servicio no disponible'}
+                        {apiOnline
+                          ? 'Servicio operativo'
+                          : 'Servicio no disponible'}
                       </strong>
+
                       <span>
                         {apiOnline
                           ? 'FastAPI responde correctamente.'
@@ -872,7 +1200,9 @@ function App() {
 
                   <div className="system-detail">
                     <span>Archivo analizado</span>
-                    <strong>{hasAudit ? fileName : 'Sin auditorías'}</strong>
+                    <strong>
+                      {hasAudit ? fileName : 'Sin auditorías'}
+                    </strong>
                   </div>
 
                   <button
@@ -892,6 +1222,7 @@ function App() {
                     <h3>Hallazgos recientes</h3>
                     <p>Resultados de la última auditoría.</p>
                   </div>
+
                   <button
                     type="button"
                     className="text-button"
@@ -913,24 +1244,43 @@ function App() {
             </>
           )}
 
+          {/* ======================================
+              AUDITORÍAS E HISTORIAL
+          ====================================== */}
+
           {activeTab === 'auditorias' && (
             <>
               <section className="welcome-row">
                 <div>
-                  <h2>Analizador de reglas</h2>
+                  <h2>Nueva auditoría</h2>
                   <p>
-                    Importa un conjunto de reglas para detectar configuraciones riesgosas.
+                    Importa reglas de firewall para detectar configuraciones riesgosas.
                   </p>
                 </div>
+
+                <button
+                  type="button"
+                  className="secondary-button"
+                  onClick={cargarAuditorias}
+                  disabled={historyLoading}
+                >
+                  <Icon name="refresh" />
+                  Actualizar historial
+                </button>
               </section>
 
               <section className="panel audit-panel full-panel">
                 <div className="panel-heading">
                   <div>
                     <h3>Archivo de entrada</h3>
-                    <p>El motor recibe una lista de reglas de firewall en JSON.</p>
+                    <p>
+                      El motor recibe una lista de reglas de firewall en JSON.
+                    </p>
                   </div>
-                  <div className="panel-icon"><Icon name="file" /></div>
+
+                  <div className="panel-icon">
+                    <Icon name="file" />
+                  </div>
                 </div>
 
                 <label className="upload-zone large-upload">
@@ -939,19 +1289,27 @@ function App() {
                     accept=".json,application/json"
                     onChange={handleFile}
                   />
-                  <div className="upload-icon"><Icon name="upload" /></div>
+
+                  <div className="upload-icon">
+                    <Icon name="upload" />
+                  </div>
+
                   <strong>Seleccionar archivo JSON</strong>
-                  <span>Selecciona un archivo de reglas de firewall.</span>
+                  <span>
+                    Selecciona un archivo de reglas de firewall.
+                  </span>
                   <small>Solo archivos .json</small>
                 </label>
 
                 {fileName && (
                   <div className="selected-file">
                     <Icon name="file" />
+
                     <div>
                       <strong>{fileName}</strong>
                       <small>{rules.length} reglas cargadas</small>
                     </div>
+
                     <span className="file-ready">Listo</span>
                   </div>
                 )}
@@ -970,15 +1328,22 @@ function App() {
                     type="button"
                     className="primary-button"
                     onClick={runAudit}
-                    disabled={loading || !apiOnline || rules.length === 0}
+                    disabled={
+                      loading ||
+                      !apiOnline ||
+                      rules.length === 0
+                    }
                   >
-                    {loading ? 'Analizando...' : 'Ejecutar análisis'}
+                    {loading
+                      ? 'Analizando...'
+                      : 'Ejecutar análisis'}
                   </button>
                 </div>
               </section>
 
               <section className="panel info-panel">
                 <h3>¿Qué analiza GCP-Auditor?</h3>
+
                 <div className="capability-grid">
                   {[
                     ['SSH', 'Puerto 22', 'red'],
@@ -995,15 +1360,108 @@ function App() {
                   ))}
                 </div>
               </section>
+
+              {/* HISTORIAL */}
+
+              <section className="panel recent-panel">
+                <div className="panel-heading">
+                  <div>
+                    <h3>Historial de auditorías</h3>
+                    <p>
+                      Auditorías guardadas en tu cuenta.
+                    </p>
+                  </div>
+
+                  <span className="result-count">
+                    {auditorias.length} registros
+                  </span>
+                </div>
+
+                {historyError && (
+                  <div className="alert-message error-message" role="alert">
+                    <Icon name="alert" />
+                    <span>{historyError}</span>
+                  </div>
+                )}
+
+                {historyLoading ? (
+                  <EmptyState
+                    title="Cargando historial..."
+                    description="Consultando las auditorías almacenadas."
+                  />
+                ) : auditorias.length > 0 ? (
+                  <div className="findings-list">
+                    {auditorias.map((auditoria) => (
+                      <article
+                        className="finding-card"
+                        key={auditoria.id}
+                      >
+                        <div className="finding-main">
+                          <div className="finding-symbol">
+                            <Icon name="file" />
+                          </div>
+
+                          <div className="finding-content">
+                            <div className="finding-title-row">
+                              <h4>
+                                {auditoria.source_filename ||
+                                  'Auditoría sin nombre'}
+                              </h4>
+
+                              <span className="result-count">
+                                {auditoria.total_findings} hallazgos
+                              </span>
+                            </div>
+
+                            <p>
+                              Fecha: {new Date(
+                                auditoria.created_at
+                              ).toLocaleString('es-MX')}
+                            </p>
+
+                            <div className="finding-resource">
+                              <span>Reglas:</span> {auditoria.total_rules}
+                              {' · '}
+                              <span>Críticos:</span> {auditoria.critical_count}
+                              {' · '}
+                              <span>Altos:</span> {auditoria.high_count}
+                            </div>
+
+                            <button
+                              type="button"
+                              className="primary-button"
+                              onClick={() => abrirAuditoria(auditoria.id)}
+                              disabled={historyLoading}
+                            >
+                              Consultar auditoría
+                            </button>
+                          </div>
+                        </div>
+                      </article>
+                    ))}
+                  </div>
+                ) : (
+                  <EmptyState
+                    title="Todavía no hay auditorías"
+                    description="Cuando ejecutes un análisis, aparecerá aquí."
+                  />
+                )}
+              </section>
             </>
           )}
+
+          {/* ======================================
+              HALLAZGOS
+          ====================================== */}
 
           {activeTab === 'hallazgos' && (
             <>
               <section className="welcome-row">
                 <div>
                   <h2>Resultados del análisis</h2>
-                  <p>Revisa los riesgos detectados y sus recomendaciones.</p>
+                  <p>
+                    Revisa los riesgos detectados y sus recomendaciones.
+                  </p>
                 </div>
 
                 <div className="result-actions">
@@ -1017,16 +1475,37 @@ function App() {
                     onClick={exportAudit}
                     disabled={!hasAudit}
                   >
-                    <Icon name="download" /> Exportar auditoría
+                    <Icon name="download" />
+                    Exportar auditoría
                   </button>
                 </div>
               </section>
+
+              {selectedAudit && (
+                <div className="panel">
+                  <div className="panel-heading">
+                    <div>
+                      <h3>Auditoría consultada</h3>
+                      <p>ID: {selectedAudit.id}</p>
+                    </div>
+
+                    <button
+                      type="button"
+                      className="secondary-button"
+                      onClick={() => setActiveTab('auditorias')}
+                    >
+                      Volver al historial
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {hasAudit && (
                 <AuditMetadata
                   fileName={fileName}
                   date={formattedAuditDate}
                   totalRules={totalRules}
+                  auditId={selectedAudit?.id}
                 />
               )}
 
@@ -1038,6 +1517,7 @@ function App() {
                   icon="alert"
                   tone="red"
                 />
+
                 <StatCard
                   label="Altos"
                   value={severityCounts.high}
@@ -1045,6 +1525,7 @@ function App() {
                   icon="shield"
                   tone="orange"
                 />
+
                 <StatCard
                   label="Reglas analizadas"
                   value={totalRules}
@@ -1058,7 +1539,9 @@ function App() {
                 <div className="panel-heading">
                   <div>
                     <h3>Detalle de hallazgos</h3>
-                    <p>Identificación y remediación de riesgos.</p>
+                    <p>
+                      Identificación y remediación de riesgos.
+                    </p>
                   </div>
                 </div>
 
@@ -1067,19 +1550,25 @@ function App() {
                 ) : (
                   <EmptyState
                     title="No hay hallazgos para mostrar"
-                    description="Ejecuta una auditoría para visualizar los riesgos identificados."
+                    description="Esta auditoría no contiene riesgos identificados."
                   />
                 )}
               </section>
             </>
           )}
 
+          {/* ======================================
+              REPORTES
+          ====================================== */}
+
           {activeTab === 'reportes' && (
             <>
               <section className="welcome-row">
                 <div>
                   <h2>Resumen de auditoría</h2>
-                  <p>Indicadores del último análisis realizado en esta sesión.</p>
+                  <p>
+                    Indicadores del último análisis consultado.
+                  </p>
                 </div>
 
                 <button
@@ -1088,7 +1577,8 @@ function App() {
                   onClick={exportAudit}
                   disabled={!hasAudit}
                 >
-                  <Icon name="download" /> Exportar auditoría
+                  <Icon name="download" />
+                  Exportar auditoría
                 </button>
               </section>
 
@@ -1100,6 +1590,7 @@ function App() {
                   icon="server"
                   tone="mint"
                 />
+
                 <StatCard
                   label="Hallazgos"
                   value={findings.length}
@@ -1107,6 +1598,7 @@ function App() {
                   icon="alert"
                   tone="orange"
                 />
+
                 <StatCard
                   label="Críticos"
                   value={severityCounts.critical}
@@ -1114,6 +1606,7 @@ function App() {
                   icon="shield"
                   tone="red"
                 />
+
                 <StatCard
                   label="Altos"
                   value={severityCounts.high}
@@ -1128,6 +1621,7 @@ function App() {
                   fileName={fileName}
                   date={formattedAuditDate}
                   totalRules={totalRules}
+                  auditId={selectedAudit?.id}
                 />
               )}
 
@@ -1144,14 +1638,18 @@ function App() {
                     ].map(([label, count, className]) => (
                       <div className="severity-line" key={label}>
                         <span>{label}</span>
+
                         <div className="bar-track">
                           <div
                             className={`bar-fill ${className}`}
                             style={{
-                              width: `${(count / findings.length) * 100}%`,
+                              width: `${
+                                (count / findings.length) * 100
+                              }%`,
                             }}
                           />
                         </div>
+
                         <strong>{count}</strong>
                       </div>
                     ))}
@@ -1170,6 +1668,10 @@ function App() {
               </section>
             </>
           )}
+
+          {/* ======================================
+              PIE DE PÁGINA
+          ====================================== */}
 
           <footer className="page-footer">
             <span>
