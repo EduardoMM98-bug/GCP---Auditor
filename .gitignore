@@ -36,3 +36,5 @@ Thumbs.db
 # Respaldos y parches locales
 *.patch
 *_respaldo_*/
+# Archivos locales de pruebas con credenciales
+probar_contrasena.py
