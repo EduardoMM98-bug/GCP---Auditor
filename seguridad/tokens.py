@@ -1,4 +1,3 @@
-
 import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -22,13 +21,17 @@ JWT_ACCESS_TOKEN_EXPIRE_MINUTES = int(
 
 # Validar configuración al cargar el módulo.
 if not JWT_SECRET_KEY or len(JWT_SECRET_KEY) < 32:
-    raise RuntimeError("JWT_SECRET_KEY no está configurada correctamente.")
+    raise RuntimeError(
+        "JWT_SECRET_KEY no está configurada correctamente."
+    )
 
 if JWT_ALGORITHM != "HS256":
     raise RuntimeError("Algoritmo JWT no permitido.")
 
 if JWT_ACCESS_TOKEN_EXPIRE_MINUTES <= 0:
-    raise RuntimeError("El tiempo de expiración debe ser positivo.")
+    raise RuntimeError(
+        "El tiempo de expiración debe ser positivo."
+    )
 
 
 def crear_token_acceso(
@@ -36,7 +39,7 @@ def crear_token_acceso(
     role: str,
     session_id: str,
 ) -> str:
-    """Genera un token JWT de acceso vinculado a una sesión."""
+    """Genera un JWT de acceso vinculado a una sesión."""
 
     ahora = datetime.now(timezone.utc)
 
@@ -58,8 +61,33 @@ def crear_token_acceso(
     )
 
 
+def _validar_claims_acceso(payload: dict) -> dict:
+    """Valida los claims obligatorios de un token de acceso."""
+
+    if payload.get("type") != "access":
+        raise jwt.InvalidTokenError(
+            "Tipo de token incorrecto."
+        )
+
+    if payload.get("role") not in ("admin", "user"):
+        raise jwt.InvalidTokenError("Rol no válido.")
+
+    for claim in ("sub", "sid"):
+        valor = payload.get(claim)
+
+        if not isinstance(valor, str) or not valor:
+            raise jwt.InvalidTokenError(
+                f"Claim {claim} no válido."
+            )
+
+    return payload
+
+
 def verificar_token(token: str) -> dict:
-    """Verifica firma, expiración, tipo y claims del token."""
+    """
+    Verifica firma, expiración, algoritmo y claims
+    de un JWT de acceso.
+    """
 
     payload = jwt.decode(
         token,
@@ -77,13 +105,33 @@ def verificar_token(token: str) -> dict:
         },
     )
 
-    if payload["type"] != "access":
-        raise jwt.InvalidTokenError("Tipo de token incorrecto.")
+    return _validar_claims_acceso(payload)
 
-    if payload["role"] not in ("admin", "user"):
-        raise jwt.InvalidTokenError("Rol no válido.")
 
-    if not isinstance(payload["sid"], str) or not payload["sid"]:
-        raise jwt.InvalidTokenError("Identificador de sesión no válido.")
+def verificar_token_para_logout(token: str) -> dict:
+    """
+    Verifica la firma y los claims de un JWT de acceso
+    sin exigir que siga vigente.
 
-    return payload
+    Esta función debe utilizarse exclusivamente para logout.
+    No permite autenticar peticiones protegidas.
+    """
+
+    payload = jwt.decode(
+        token,
+        JWT_SECRET_KEY,
+        algorithms=[JWT_ALGORITHM],
+        options={
+            "require": [
+                "sub",
+                "role",
+                "sid",
+                "type",
+                "iat",
+                "exp",
+            ],
+            "verify_exp": False,
+        },
+    )
+
+    return _validar_claims_acceso(payload)

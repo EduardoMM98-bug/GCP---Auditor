@@ -1,4 +1,5 @@
 
+from contextlib import asynccontextmanager
 from dataclasses import asdict
 from urllib.parse import unquote
 
@@ -16,7 +17,10 @@ from api.dependencias import (
     obtener_usuario_actual,
     verificar_csrf,
 )
-from api.rutas.autenticacion import router as autenticacion_router
+from api.rutas.autenticacion import (
+    configuracion_cookies,
+    router as autenticacion_router,
+)
 from api.rutas.auditorias import router as auditorias_router
 
 from auditor.firewall import analizar_reglas
@@ -24,9 +28,21 @@ from database.conexion import obtener_sesion
 from servicios.auditorias import guardar_auditoria
 
 
-# ==========================================
-# CONFIGURACIÓN DE LA API
-# ==========================================
+# ============================================================
+# CICLO DE VIDA Y CONFIGURACIÓN DE LA API
+# ============================================================
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """
+    Valida la configuración de seguridad antes
+    de iniciar el servicio.
+    """
+
+    configuracion_cookies()
+
+    yield
+
 
 app = FastAPI(
     title="GCP-Auditor",
@@ -35,12 +51,13 @@ app = FastAPI(
         "y detectar riesgos de seguridad."
     ),
     version="1.0.0",
+    lifespan=lifespan,
 )
 
 
-# ==========================================
+# ============================================================
 # CONFIGURACIÓN CORS
-# ==========================================
+# ============================================================
 
 ORIGENES_PERMITIDOS = [
     "http://localhost:5173",
@@ -63,17 +80,17 @@ app.add_middleware(
 )
 
 
-# ==========================================
-# REGISTRAR RUTAS
-# ==========================================
+# ============================================================
+# REGISTRO DE RUTAS
+# ============================================================
 
 app.include_router(autenticacion_router)
 app.include_router(auditorias_router)
 
 
-# ==========================================
+# ============================================================
 # ENDPOINT PRINCIPAL
-# ==========================================
+# ============================================================
 
 @app.get("/")
 def inicio():
@@ -84,9 +101,9 @@ def inicio():
     }
 
 
-# ==========================================
+# ============================================================
 # ESTADO DEL SERVICIO
-# ==========================================
+# ============================================================
 
 @app.get("/health")
 def verificar_estado():
@@ -96,9 +113,9 @@ def verificar_estado():
     }
 
 
-# ==========================================
+# ============================================================
 # ANÁLISIS DE REGLAS DE FIREWALL
-# ==========================================
+# ============================================================
 
 @app.post(
     "/firewall/analizar",

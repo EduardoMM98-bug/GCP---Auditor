@@ -112,7 +112,7 @@ def _procesar_reutilizacion(
         No revoca la sesión.
 
     Fuera de la ventana de gracia:
-        Revoca la sesión completa.
+        Bloquea y revoca la sesión completa.
 
     Devuelve True si revocó la sesión.
     """
@@ -126,10 +126,14 @@ def _procesar_reutilizacion(
     ):
         return False
 
+    # Bloquear la sesión evita revocaciones concurrentes
+    # mientras se procesa la reutilización del token.
     sesion_comprometida = db.scalar(
-        select(Sesion).where(
+        select(Sesion)
+        .where(
             Sesion.id == registro_historico.session_id
         )
+        .with_for_update()
     )
 
     if (
@@ -250,8 +254,12 @@ def renovar_sesion(
     Valida y rota refresh tokens de forma serializada.
 
     SQLite:
-        BEGIN IMMEDIATE obtiene el bloqueo de escritura
-        antes de consultar y modificar el estado de sesión.
+        BEGIN IMMEDIATE bloquea las escrituras
+        antes de consultar el estado de la sesión.
+
+    PostgreSQL:
+        SELECT FOR UPDATE bloquea la fila de sesión
+        durante la renovación.
 
     Devuelve los nuevos tokens si la renovación es válida.
     """
@@ -263,16 +271,27 @@ def renovar_sesion(
     ahora = datetime.now(timezone.utc)
 
     try:
-        # 1. Serializar las renovaciones.
-        db.execute(
-            text("BEGIN IMMEDIATE")
-        )
+        # 1. Identificar el motor de base de datos.
+        motor = db.get_bind().dialect.name
 
-        # 2. Buscar la sesión que posee el token actual.
+        if motor == "sqlite":
+            # SQLite necesita bloquear antes de consultar.
+            db.execute(
+                text("BEGIN IMMEDIATE")
+            )
+
+        elif motor != "postgresql":
+            raise RuntimeError(
+                f"Motor de base de datos no soportado: {motor}"
+            )
+
+        # 2. Buscar y bloquear la sesión que posee el token.
         sesion = db.scalar(
-            select(Sesion).where(
+            select(Sesion)
+            .where(
                 Sesion.refresh_token_hash == hash_actual
             )
+            .with_for_update()
         )
 
         # 3. El token ya no es el actual.

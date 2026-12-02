@@ -1,4 +1,3 @@
-
 import os
 import secrets
 from datetime import datetime, timezone
@@ -26,10 +25,15 @@ from database.modelos import (
     Usuario,
 )
 from seguridad.autenticacion import (
+    REFRESH_TOKEN_EXPIRE_DAYS,
     autenticar_usuario,
     renovar_sesion,
 )
-from seguridad.tokens import verificar_token
+from seguridad.tokens import (
+    JWT_ACCESS_TOKEN_EXPIRE_MINUTES,
+    verificar_token,
+    verificar_token_para_logout,
+)
 
 
 router = APIRouter(
@@ -38,24 +42,60 @@ router = APIRouter(
 )
 
 
+# ============================================================
+# ESQUEMAS
+# ============================================================
+
 class CredencialesLogin(BaseModel):
     email: str = Field(min_length=3, max_length=254)
     password: str = Field(min_length=1, max_length=128)
 
 
+# ============================================================
+# CONFIGURACIÓN DE COOKIES
+# ============================================================
+
 def configuracion_cookies():
-    """Valida la configuración de seguridad de las cookies."""
+    """
+    Valida la configuración de seguridad de las cookies.
+    """
 
-    cookie_secure = (
-        os.getenv("COOKIE_SECURE", "false").lower() == "true"
-    )
+    app_env = os.getenv(
+        "APP_ENV",
+        "development",
+    ).strip().lower()
 
-    cookie_samesite = (
-        os.getenv("COOKIE_SAMESITE", "lax").lower()
-    )
+    if app_env not in ("development", "production"):
+        raise RuntimeError(
+            "APP_ENV debe ser development o production."
+        )
+
+    secure_raw = os.getenv(
+        "COOKIE_SECURE",
+        "false",
+    ).strip().lower()
+
+    if secure_raw not in ("true", "false"):
+        raise RuntimeError(
+            "COOKIE_SECURE debe ser true o false."
+        )
+
+    cookie_secure = secure_raw == "true"
+
+    cookie_samesite = os.getenv(
+        "COOKIE_SAMESITE",
+        "lax",
+    ).strip().lower()
 
     if cookie_samesite not in ("lax", "strict", "none"):
-        raise RuntimeError("COOKIE_SAMESITE no es válido.")
+        raise RuntimeError(
+            "COOKIE_SAMESITE no es válido."
+        )
+
+    if app_env == "production" and not cookie_secure:
+        raise RuntimeError(
+            "En producción COOKIE_SECURE debe ser true."
+        )
 
     if cookie_samesite == "none" and not cookie_secure:
         raise RuntimeError(
@@ -64,6 +104,10 @@ def configuracion_cookies():
 
     return cookie_secure, cookie_samesite
 
+
+# ============================================================
+# EMISIÓN DE COOKIE CSRF
+# ============================================================
 
 def emitir_cookie_csrf(response: Response) -> str:
     """Genera un token CSRF y establece su cookie."""
@@ -85,6 +129,10 @@ def emitir_cookie_csrf(response: Response) -> str:
     return csrf_token
 
 
+# ============================================================
+# EMISIÓN DE COOKIES DE AUTENTICACIÓN
+# ============================================================
+
 def emitir_cookies_autenticacion(
     response: Response,
     resultado: dict,
@@ -99,7 +147,7 @@ def emitir_cookies_autenticacion(
         httponly=True,
         secure=cookie_secure,
         samesite=cookie_samesite,
-        max_age=900,
+        max_age=JWT_ACCESS_TOKEN_EXPIRE_MINUTES * 60,
         path="/",
     )
 
@@ -109,10 +157,51 @@ def emitir_cookies_autenticacion(
         httponly=True,
         secure=cookie_secure,
         samesite=cookie_samesite,
-        max_age=604800,
+        max_age=REFRESH_TOKEN_EXPIRE_DAYS * 24 * 60 * 60,
         path="/auth",
     )
 
+
+# ============================================================
+# ELIMINACIÓN DE COOKIES
+# ============================================================
+
+def eliminar_cookies_autenticacion(response: Response):
+    """
+    Elimina las cookies utilizando las mismas rutas
+    y atributos de seguridad con los que fueron creadas.
+    """
+
+    cookie_secure, cookie_samesite = configuracion_cookies()
+
+    response.delete_cookie(
+        key="access_token",
+        path="/",
+        secure=cookie_secure,
+        httponly=True,
+        samesite=cookie_samesite,
+    )
+
+    response.delete_cookie(
+        key="refresh_token",
+        path="/auth",
+        secure=cookie_secure,
+        httponly=True,
+        samesite=cookie_samesite,
+    )
+
+    response.delete_cookie(
+        key="csrf_token",
+        path="/",
+        secure=cookie_secure,
+        httponly=True,
+        samesite=cookie_samesite,
+    )
+
+
+# ============================================================
+# LOGIN
+# ============================================================
 
 @router.post("/login")
 def iniciar_sesion(
@@ -125,6 +214,9 @@ def iniciar_sesion(
     Autentica al usuario después de validar CSRF
     y establece las cookies de autenticación.
     """
+
+    # Validar antes de crear una sesión en la base de datos.
+    configuracion_cookies()
 
     resultado = autenticar_usuario(
         db=db,
@@ -152,12 +244,16 @@ def iniciar_sesion(
     }
 
 
+# ============================================================
+# RECUPERACIÓN DE SESIÓN
+# ============================================================
+
 @router.get("/me")
 def obtener_usuario_sesion(
     response: Response,
     usuario: Usuario = Depends(obtener_usuario_actual),
 ):
-    """Devuelve el usuario autenticado y renueva el token CSRF."""
+    """Devuelve los datos del usuario autenticado."""
 
     csrf_token = emitir_cookie_csrf(response)
 
@@ -171,6 +267,10 @@ def obtener_usuario_sesion(
     }
 
 
+# ============================================================
+# RENOVACIÓN DE SESIÓN
+# ============================================================
+
 @router.post("/refresh")
 def refrescar_sesion(
     response: Response,
@@ -182,6 +282,9 @@ def refrescar_sesion(
     db: Session = Depends(obtener_sesion),
 ):
     """Renueva los tokens de una sesión activa."""
+
+    # Validar antes de consumir o rotar el refresh token.
+    configuracion_cookies()
 
     if not refresh_token:
         raise HTTPException(
@@ -220,14 +323,14 @@ def refrescar_sesion(
     }
 
 
+# ============================================================
+# INICIALIZACIÓN CSRF
+# ============================================================
+
 @router.post("/csrf")
 def inicializar_csrf(response: Response):
     """
     Inicializa el token CSRF sin requerir autenticación.
-
-    Este endpoint no autentica ni renueva sesiones.
-    Solamente permite obtener el token necesario
-    para realizar peticiones protegidas.
     """
 
     csrf_token = emitir_cookie_csrf(response)
@@ -237,86 +340,94 @@ def inicializar_csrf(response: Response):
     }
 
 
+# ============================================================
+# LOGOUT Y REVOCACIÓN
+# ============================================================
+
 @router.post("/logout")
 def cerrar_sesion(
     response: Response,
-    usuario: Usuario = Depends(obtener_usuario_actual),
-    _: None = Depends(verificar_csrf),
     access_token: str | None = Cookie(
         default=None,
         alias="access_token",
     ),
+    _: None = Depends(verificar_csrf),
     db: Session = Depends(obtener_sesion),
 ):
-    """Revoca la sesión actual y elimina las cookies."""
+    """
+    Revoca la sesión actual y elimina las cookies.
 
-    if not access_token:
-        raise HTTPException(
-            status_code=401,
-            detail="Sesión no encontrada.",
-        )
+    Permite cerrar sesión aunque el access token haya
+    expirado o la sesión ya esté revocada.
 
-    try:
-        payload = verificar_token(access_token)
+    La revocación solamente se realiza cuando el JWT
+    tiene firma válida y su usuario y sesión coinciden
+    con un registro de la base de datos.
+    """
 
-    except jwt.InvalidTokenError:
-        raise HTTPException(
-            status_code=401,
-            detail="Sesión inválida.",
-        )
+    # Validar la configuración antes de modificar datos.
+    configuracion_cookies()
 
-    session_id = payload.get("sid")
+    payload = None
 
-    sesion = db.scalar(
-        select(Sesion).where(
-            Sesion.id == session_id,
-            Sesion.user_id == usuario.id,
-        )
-    )
+    if access_token:
+        try:
+            payload = verificar_token_para_logout(
+                access_token
+            )
 
-    if sesion is None:
-        raise HTTPException(
-            status_code=401,
-            detail="Sesión no encontrada.",
-        )
+        except jwt.InvalidTokenError:
+            # Un token inválido no puede revocar sesiones.
+            payload = None
 
-    if sesion.revoked_at is None:
+    if payload is not None:
+        user_id = payload["sub"]
+        session_id = payload["sid"]
+
         ahora = datetime.now(timezone.utc)
 
-        sesion.revoked_at = ahora
-
-        db.execute(
-            update(RefreshToken)
-            .where(
-                RefreshToken.session_id == sesion.id,
-                RefreshToken.revoked_at.is_(None),
-            )
-            .values(
-                revoked_at=ahora,
-            )
-        )
-
         try:
+            # Revocar exclusivamente la sesión que coincide
+            # con el usuario y el identificador del JWT.
+            db.execute(
+                update(Sesion)
+                .where(
+                    Sesion.id == session_id,
+                    Sesion.user_id == user_id,
+                    Sesion.revoked_at.is_(None),
+                )
+                .values(
+                    revoked_at=ahora,
+                )
+            )
+
+            # Revocar todos los refresh tokens pendientes
+            # asociados a esa sesión.
+            db.execute(
+                update(RefreshToken)
+                .where(
+                    RefreshToken.session_id == session_id,
+                    RefreshToken.revoked_at.is_(None),
+                )
+                .values(
+                    revoked_at=ahora,
+                )
+            )
+
             db.commit()
 
         except Exception:
             db.rollback()
             raise
 
-    response.delete_cookie(
-        key="access_token",
-        path="/",
-    )
+    # Las cookies se eliminan incluso si:
+    # - No existe access token.
+    # - El access token es inválido.
+    # - El access token expiró.
+    # - La sesión ya estaba revocada.
+    # - La sesión ya no existe en la base de datos.
 
-    response.delete_cookie(
-        key="refresh_token",
-        path="/auth",
-    )
-
-    response.delete_cookie(
-        key="csrf_token",
-        path="/",
-    )
+    eliminar_cookies_autenticacion(response)
 
     return {
         "mensaje": "Sesión cerrada correctamente.",

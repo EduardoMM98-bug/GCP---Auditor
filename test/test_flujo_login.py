@@ -8,10 +8,15 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from api.main import app
+from api.rutas.autenticacion import configuracion_cookies
 from database.conexion import Base, obtener_sesion
 from database.modelos import Sesion, Usuario, RefreshToken
 from seguridad.contrasenas import generar_hash
-from seguridad.autenticacion import generar_hash_refresh
+from seguridad.autenticacion import (
+    generar_hash_refresh,
+    REFRESH_TOKEN_EXPIRE_DAYS,
+)
+from seguridad.tokens import JWT_ACCESS_TOKEN_EXPIRE_MINUTES
 
 
 # ============================================================
@@ -82,6 +87,12 @@ def iniciar_sesion(test_client):
 
 @pytest.fixture
 def cliente(monkeypatch):
+    """
+    Crea una base de datos SQLite temporal en memoria
+    y configura el entorno de desarrollo para las pruebas.
+    """
+
+    monkeypatch.setenv("APP_ENV", "development")
     monkeypatch.setenv("COOKIE_SECURE", "false")
     monkeypatch.setenv("COOKIE_SAMESITE", "lax")
 
@@ -101,6 +112,7 @@ def cliente(monkeypatch):
 
     def obtener_sesion_test():
         db = SessionTest()
+
         try:
             yield db
         finally:
@@ -126,7 +138,7 @@ def cliente(monkeypatch):
             yield test_client, SessionTest
 
     finally:
-        app.dependency_overrides.clear()
+        app.dependency_overrides.pop(obtener_sesion, None)
         engine.dispose()
 
 
@@ -895,3 +907,53 @@ def test_inicializar_csrf_sin_autenticacion(cliente):
     ).lower()
 
     assert "httponly" in set_cookie
+
+
+# ============================================================
+# CONFIGURACIÓN DE SEGURIDAD
+# ============================================================
+
+def test_configuracion_cookies_desarrollo(cliente):
+    resultado = configuracion_cookies()
+
+    assert resultado == (False, "lax")
+
+
+def test_configuracion_cookies_produccion_exige_secure(
+    cliente,
+    monkeypatch,
+):
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("COOKIE_SECURE", "false")
+    monkeypatch.setenv("COOKIE_SAMESITE", "lax")
+
+    with pytest.raises(
+        RuntimeError,
+        match="En producción COOKIE_SECURE debe ser true",
+    ):
+        configuracion_cookies()
+
+
+def test_login_usa_expiraciones_correctas_en_cookies(cliente):
+    test_client, _ = cliente
+
+    respuesta = iniciar_sesion(test_client)
+
+    assert respuesta.status_code == 200
+
+    cookies = respuesta.headers.get_list("set-cookie")
+
+    access_max_age = JWT_ACCESS_TOKEN_EXPIRE_MINUTES * 60
+    refresh_max_age = REFRESH_TOKEN_EXPIRE_DAYS * 86400
+
+    assert any(
+        "access_token=" in cookie
+        and f"max-age={access_max_age}" in cookie.lower()
+        for cookie in cookies
+    )
+
+    assert any(
+        "refresh_token=" in cookie
+        and f"max-age={refresh_max_age}" in cookie.lower()
+        for cookie in cookies
+    )
