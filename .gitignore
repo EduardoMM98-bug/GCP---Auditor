@@ -1,3 +1,4 @@
+
 # Python
 venv/
 .venv/
@@ -5,6 +6,7 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 .coverage
+htmlcov/
 
 # Node
 node_modules/
@@ -15,6 +17,8 @@ frontend/dist/
 .env
 .env.*
 !.env.example
+.jwt_secret
+*.jwt_secret
 
 # Editors
 .vscode/
@@ -24,17 +28,37 @@ frontend/dist/
 .DS_Store
 Thumbs.db
 
-# Temporary
+# Temporary files
 *.log
 *.tmp
+*.bak
+*.old
+*.orig
+*.respaldo
+*.spec.bak
 
-# Bases de datos locales
+# Local databases
 *.db
 *.sqlite
 *.sqlite3
 
-# Respaldos y parches locales
+# Local backups and patches
 *.patch
 *_respaldo_*/
-# Archivos locales de pruebas con credenciales
+GCP-Auditor_Data/
+
+# Local test files containing credentials
 probar_contrasena.py
+
+# Temporary license inventories
+*-licenses-temp.json
+licenses-temp.json
+licenses-complete-temp.json
+
+# Windows packaging
+build/
+dist/
+instalador/
+
+# Temporary release builds
+instalador_revision/

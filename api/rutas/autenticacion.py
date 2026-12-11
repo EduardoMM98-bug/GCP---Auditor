@@ -1,3 +1,4 @@
+
 import os
 import secrets
 from datetime import datetime, timezone
@@ -11,7 +12,7 @@ from fastapi import (
     Response,
 )
 from pydantic import BaseModel, Field
-from sqlalchemy import select, update
+from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from api.dependencias import (
@@ -31,7 +32,6 @@ from seguridad.autenticacion import (
 )
 from seguridad.tokens import (
     JWT_ACCESS_TOKEN_EXPIRE_MINUTES,
-    verificar_token,
     verificar_token_para_logout,
 )
 
@@ -58,6 +58,11 @@ class CredencialesLogin(BaseModel):
 def configuracion_cookies():
     """
     Valida la configuración de seguridad de las cookies.
+
+    Entornos admitidos:
+    - development: desarrollo local.
+    - production: producción con HTTPS obligatorio.
+    - desktop: aplicación local servida por HTTP en loopback.
     """
 
     app_env = os.getenv(
@@ -65,9 +70,13 @@ def configuracion_cookies():
         "development",
     ).strip().lower()
 
-    if app_env not in ("development", "production"):
+    if app_env not in (
+        "development",
+        "production",
+        "desktop",
+    ):
         raise RuntimeError(
-            "APP_ENV debe ser development o production."
+            "APP_ENV debe ser development, production o desktop."
         )
 
     secure_raw = os.getenv(
@@ -97,9 +106,19 @@ def configuracion_cookies():
             "En producción COOKIE_SECURE debe ser true."
         )
 
+    if app_env == "desktop" and cookie_secure:
+        raise RuntimeError(
+            "En Desktop local COOKIE_SECURE debe ser false."
+        )
+
     if cookie_samesite == "none" and not cookie_secure:
         raise RuntimeError(
             "SameSite=None requiere cookies Secure."
+        )
+
+    if app_env == "desktop" and cookie_samesite != "lax":
+        raise RuntimeError(
+            "En Desktop COOKIE_SAMESITE debe ser lax."
         )
 
     return cookie_secure, cookie_samesite
@@ -215,7 +234,6 @@ def iniciar_sesion(
     y establece las cookies de autenticación.
     """
 
-    # Validar antes de crear una sesión en la base de datos.
     configuracion_cookies()
 
     resultado = autenticar_usuario(
@@ -283,7 +301,6 @@ def refrescar_sesion(
 ):
     """Renueva los tokens de una sesión activa."""
 
-    # Validar antes de consumir o rotar el refresh token.
     configuracion_cookies()
 
     if not refresh_token:
@@ -365,7 +382,6 @@ def cerrar_sesion(
     con un registro de la base de datos.
     """
 
-    # Validar la configuración antes de modificar datos.
     configuracion_cookies()
 
     payload = None
@@ -377,7 +393,6 @@ def cerrar_sesion(
             )
 
         except jwt.InvalidTokenError:
-            # Un token inválido no puede revocar sesiones.
             payload = None
 
     if payload is not None:
@@ -387,8 +402,6 @@ def cerrar_sesion(
         ahora = datetime.now(timezone.utc)
 
         try:
-            # Revocar exclusivamente la sesión que coincide
-            # con el usuario y el identificador del JWT.
             db.execute(
                 update(Sesion)
                 .where(
@@ -401,8 +414,6 @@ def cerrar_sesion(
                 )
             )
 
-            # Revocar todos los refresh tokens pendientes
-            # asociados a esa sesión.
             db.execute(
                 update(RefreshToken)
                 .where(
@@ -419,13 +430,6 @@ def cerrar_sesion(
         except Exception:
             db.rollback()
             raise
-
-    # Las cookies se eliminan incluso si:
-    # - No existe access token.
-    # - El access token es inválido.
-    # - El access token expiró.
-    # - La sesión ya estaba revocada.
-    # - La sesión ya no existe en la base de datos.
 
     eliminar_cookies_autenticacion(response)
 

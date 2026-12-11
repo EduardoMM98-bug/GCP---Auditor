@@ -1,0 +1,83 @@
+LICENCIA PERSONALIZADA SOURCE-AVAILABLE DE GCP-AUDITOR
+Versión 1.0
+
+Copyright (c) 2026 César Eduardo Morales Martínez.
+Todos los derechos reservados, salvo los permisos expresamente concedidos en esta licencia.
+
+AVISO: Esta es una licencia personalizada de disponibilidad de código fuente (source-available). No es una licencia aprobada por la Open Source Initiative (OSI). Los componentes de terceros se rigen por sus propias licencias.
+
+1. DEFINICIONES
+
+"Software" significa el código fuente original de GCP-Auditor, su documentación y los materiales asociados que el titular publique bajo esta licencia. Se excluyen los componentes de terceros sujetos a sus propias licencias.
+
+"Copia Oficial" significa una copia del Software distribuida por el titular de los derechos o por un distribuidor autorizado.
+
+"Versión Oficial" significa una versión publicada por el titular de los derechos o por un distribuidor autorizado, incluidas las versiones que incorporen modificaciones aceptadas por el titular en el proyecto oficial.
+
+"Uso Comercial Externo" significa vender, licenciar, sublicenciar, alojar, ofrecer como servicio o explotar comercialmente el Software para beneficio o prestación de servicios a terceros.
+
+2. USOS PERMITIDOS
+
+Sujeto al cumplimiento de esta licencia, se permite:
+
+a) Utilizar el Software para fines personales, educativos, de investigación y laboratorio.
+b) Utilizar el Software internamente dentro de una organización para auditar infraestructura propiedad de dicha organización o bajo su control legítimo.
+c) Modificar el Software para uso privado o interno, sin publicar ni distribuir una versión modificada independiente.
+d) Redistribuir gratuitamente Copias Oficiales sin modificaciones, siempre que se conserve esta licencia y todos los avisos de derechos de autor, y que la redistribución no implique respaldo o afiliación del titular.
+
+3. MODIFICACIONES Y VERSIONES OFICIALES
+
+Se permiten las modificaciones privadas conforme a esta licencia.
+
+El titular de los derechos conserva la facultad de modificar, mantener, publicar, distribuir y ofrecer comercialmente Versiones Oficiales, sujeto a los derechos y licencias aplicables a los componentes de terceros.
+
+Los terceros no pueden publicar ni distribuir versiones modificadas independientes del Software sin autorización previa y expresa por escrito del titular de los derechos.
+
+Las contribuciones y modificaciones que se propongan para su incorporación a la distribución pública del proyecto deberán enviarse como parches o propuestas al proyecto oficial y estarán sujetas a revisión y aceptación.
+
+El titular conserva la propiedad del Software original. Esta licencia no transfiere la titularidad del Software ni concede derechos sobre componentes de terceros más allá de lo permitido por sus respectivas licencias.
+
+4. RESTRICCIONES
+
+Sin autorización previa y expresa por escrito del titular de los derechos, no se permite:
+
+a) Vender o conceder licencias comerciales del Software a terceros.
+b) Ofrecer el Software como servicio alojado, plataforma SaaS o producto administrado para terceros.
+c) Redistribuir versiones modificadas como publicaciones públicas independientes.
+d) Eliminar avisos de derechos de autor o atribuirse falsamente la autoría del Software.
+
+Estas restricciones no impiden que el titular publique Versiones Oficiales conforme a esta licencia.
+
+5. AUTORIZACIÓN COMERCIAL
+
+El Uso Comercial Externo por terceros requiere un acuerdo separado, por escrito y firmado por el titular de los derechos.
+
+El uso interno de una organización descrito en el apartado 2(b) no requiere por sí solo una licencia comercial externa.
+
+La solicitud, negociación o recepción de una respuesta preliminar no constituye autorización. No se concede autorización por silencio.
+
+6. COMPONENTES DE TERCEROS
+
+Las bibliotecas, herramientas y demás componentes de terceros permanecen sujetos a sus respectivas licencias. Esta licencia no sustituye, limita ni prevalece sobre los derechos concedidos por dichas licencias, ni reemplaza los avisos de atribución que correspondan.
+
+En caso de conflicto respecto de un componente de terceros, prevalecerán los términos de la licencia aplicable a ese componente.
+
+7. AUSENCIA DE GARANTÍA
+
+EL SOFTWARE SE PROPORCIONA "TAL CUAL", SIN GARANTÍA DE NINGÚN TIPO, EXPRESA O IMPLÍCITA, INCLUIDAS, ENTRE OTRAS, LAS GARANTÍAS DE COMERCIABILIDAD, IDONEIDAD PARA UN PROPÓSITO PARTICULAR Y AUSENCIA DE INFRACCIÓN, EN LA MEDIDA PERMITIDA POR LA LEGISLACIÓN APLICABLE.
+
+8. LIMITACIÓN DE RESPONSABILIDAD
+
+EN LA MÁXIMA MEDIDA PERMITIDA POR LA LEGISLACIÓN APLICABLE, EL TITULAR NO SERÁ RESPONSABLE POR RECLAMACIONES, DAÑOS O RESPONSABILIDADES DERIVADOS DEL USO O DE LA IMPOSIBILIDAD DE USAR EL SOFTWARE.
+
+Nada de lo establecido en esta sección excluye responsabilidades que legalmente no puedan excluirse o limitarse.
+
+9. TERMINACIÓN
+
+Los permisos concedidos por esta licencia terminarán automáticamente para la persona que incumpla sus condiciones, sin perjuicio de los derechos y protecciones que resulten irrenunciables conforme a la legislación aplicable.
+
+10. LEGISLACIÓN APLICABLE
+
+Esta licencia se interpretará conforme a la legislación aplicable de los Estados Unidos Mexicanos. Las controversias se someterán a las autoridades competentes conforme a las reglas legales aplicables, sin afectar normas imperativas ni derechos irrenunciables.
+
+FIN DE LA LICENCIA

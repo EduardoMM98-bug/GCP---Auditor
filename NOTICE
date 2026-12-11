@@ -1,0 +1,28 @@
+# NOTICE
+
+**GCP-Auditor**
+Copyright © 2026 César Eduardo Morales Martínez. Todos los derechos reservados, sujeto a los términos de la licencia incluida en `LICENSE`.
+
+## 1. Titularidad
+
+El código original, la estructura del proyecto, la documentación y los recursos gráficos originales de GCP-Auditor pertenecen a César Eduardo Morales Martínez, salvo que se indique expresamente lo contrario.
+
+La titularidad del proyecto no implica propiedad sobre bibliotecas, frameworks, herramientas, marcas, nombres comerciales o componentes de terceros utilizados para su desarrollo o distribución.
+
+## 2. Componentes de terceros
+
+GCP-Auditor utiliza componentes de software desarrollados por terceros. Dichos componentes conservan sus respectivos derechos de autor y se distribuyen bajo sus propias licencias.
+
+Consulta `THIRD-PARTY-NOTICES.md` para conocer las dependencias identificadas y sus licencias.
+
+## 3. Marcas y nombres
+
+Los nombres de tecnologías, proyectos, bibliotecas y productos de terceros se utilizan únicamente con fines descriptivos y de identificación técnica.
+
+Su mención no implica patrocinio, certificación, afiliación ni respaldo por parte de sus respectivos titulares.
+
+## 4. Ausencia de garantía
+
+GCP-Auditor se proporciona conforme a las condiciones de `LICENSE` y, para la versión beta, a las condiciones de prueba y uso de `TERMS-AND-CONDITIONS.md`.
+
+Este aviso no sustituye ni modifica las licencias de terceros.

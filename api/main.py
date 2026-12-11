@@ -1,6 +1,8 @@
 
+import os
 from contextlib import asynccontextmanager
 from dataclasses import asdict
+from pathlib import Path
 from urllib.parse import unquote
 
 from fastapi import (
@@ -10,6 +12,8 @@ from fastapi import (
     Header,
 )
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy.orm import Session
 
 from api.esquemas import ReglaFirewall
@@ -29,7 +33,51 @@ from servicios.auditorias import guardar_auditoria
 
 
 # ============================================================
-# CICLO DE VIDA Y CONFIGURACIÓN DE LA API
+# CONFIGURACIÓN DEL MODO DESKTOP
+# ============================================================
+
+MODO_DESKTOP = (
+    os.getenv(
+        "GCP_AUDITOR_DESKTOP",
+        "false",
+    )
+    .strip()
+    .lower()
+    == "true"
+)
+
+FRONTEND_DIST = (
+    Path(__file__).resolve().parent.parent
+    / "frontend"
+    / "dist"
+)
+
+if MODO_DESKTOP:
+
+    if not (FRONTEND_DIST / "index.html").is_file():
+        raise RuntimeError(
+            "No se encontró frontend/dist/index.html. "
+            "Compila el frontend antes de iniciar GCP-Auditor Desktop."
+        )
+
+    if not (FRONTEND_DIST / "assets").is_dir():
+        raise RuntimeError(
+            "No se encontró frontend/dist/assets."
+        )
+
+    if not (FRONTEND_DIST / "favicon.svg").is_file():
+        raise RuntimeError(
+            "No se encontró frontend/dist/favicon.svg."
+        )
+
+    if not (FRONTEND_DIST / "icons.svg").is_file():
+        raise RuntimeError(
+            "No se encontró frontend/dist/icons.svg."
+        )
+
+
+# ============================================================
+# CICLO DE VIDA DE LA APLICACIÓN
 # ============================================================
 
 @asynccontextmanager
@@ -67,21 +115,41 @@ ORIGENES_PERMITIDOS = [
     "https://gcp-auditor.vercel.app",
 ]
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=ORIGENES_PERMITIDOS,
-    allow_credentials=True,
-    allow_methods=["GET", "POST"],
-    allow_headers=[
-        "Content-Type",
-        "X-CSRF-Token",
-        "X-Source-Filename",
-    ],
-)
+# En Desktop el frontend y la API comparten origen.
+# En desarrollo se conserva CORS para Vite.
+
+if not MODO_DESKTOP:
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=ORIGENES_PERMITIDOS,
+        allow_credentials=True,
+        allow_methods=["GET", "POST"],
+        allow_headers=[
+            "Content-Type",
+            "X-CSRF-Token",
+            "X-Source-Filename",
+        ],
+    )
 
 
 # ============================================================
-# REGISTRO DE RUTAS
+# ARCHIVOS ESTÁTICOS DEL FRONTEND
+# ============================================================
+
+if MODO_DESKTOP:
+
+    app.mount(
+        "/assets",
+        StaticFiles(
+            directory=FRONTEND_DIST / "assets",
+        ),
+        name="frontend-assets",
+    )
+
+
+# ============================================================
+# REGISTRO DE RUTAS DE LA API
 # ============================================================
 
 app.include_router(autenticacion_router)
@@ -94,6 +162,18 @@ app.include_router(auditorias_router)
 
 @app.get("/")
 def inicio():
+    """
+    En Desktop entrega la interfaz React.
+    En desarrollo conserva la respuesta JSON original.
+    """
+
+    if MODO_DESKTOP:
+
+        return FileResponse(
+            FRONTEND_DIST / "index.html",
+            media_type="text/html",
+        )
+
     return {
         "mensaje": "GCP-Auditor API funcionando",
         "version": app.version,
@@ -102,11 +182,41 @@ def inicio():
 
 
 # ============================================================
+# ARCHIVOS PÚBLICOS DEL FRONTEND
+# ============================================================
+
+if MODO_DESKTOP:
+
+    @app.get(
+        "/favicon.svg",
+        include_in_schema=False,
+    )
+    def favicon():
+
+        return FileResponse(
+            FRONTEND_DIST / "favicon.svg",
+            media_type="image/svg+xml",
+        )
+
+    @app.get(
+        "/icons.svg",
+        include_in_schema=False,
+    )
+    def icons():
+
+        return FileResponse(
+            FRONTEND_DIST / "icons.svg",
+            media_type="image/svg+xml",
+        )
+
+
+# ============================================================
 # ESTADO DEL SERVICIO
 # ============================================================
 
 @app.get("/health")
 def verificar_estado():
+
     return {
         "estado": "activo",
         "servicio": "GCP-Auditor",
@@ -140,14 +250,21 @@ def analizar_firewall(
         alias="X-Source-Filename",
     ),
 ):
+    # --------------------------------------------------------
     # 1. Validar reglas
+    # --------------------------------------------------------
+
     if not reglas:
+
         raise HTTPException(
             status_code=400,
             detail="Debes proporcionar al menos una regla.",
         )
 
+    # --------------------------------------------------------
     # 2. Recuperar el nombre del archivo
+    # --------------------------------------------------------
+
     nombre_archivo = (
         unquote(source_filename).strip()
         if source_filename
@@ -157,22 +274,34 @@ def analizar_firewall(
     if not nombre_archivo:
         nombre_archivo = None
 
+    # --------------------------------------------------------
     # 3. Convertir modelos Pydantic a diccionarios
+    # --------------------------------------------------------
+
     reglas_dict = [
         regla.model_dump(by_alias=True)
         for regla in reglas
     ]
 
+    # --------------------------------------------------------
     # 4. Ejecutar el motor de análisis
+    # --------------------------------------------------------
+
     hallazgos = analizar_reglas(reglas_dict)
 
-    # 5. Convertir los hallazgos a diccionarios
+    # --------------------------------------------------------
+    # 5. Convertir hallazgos a diccionarios
+    # --------------------------------------------------------
+
     resultados = [
         asdict(hallazgo)
         for hallazgo in hallazgos
     ]
 
+    # --------------------------------------------------------
     # 6. Guardar auditoría y hallazgos
+    # --------------------------------------------------------
+
     auditoria = guardar_auditoria(
         db=db,
         usuario_id=usuario.id,
@@ -181,7 +310,10 @@ def analizar_firewall(
         source_filename=nombre_archivo,
     )
 
-    # 7. Construir reporte
+    # --------------------------------------------------------
+    # 7. Construir respuesta
+    # --------------------------------------------------------
+
     return {
         "id_auditoria": auditoria.id,
         "fecha_creacion": auditoria.created_at.isoformat(),
